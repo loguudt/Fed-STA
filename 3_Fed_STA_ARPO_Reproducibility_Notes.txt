@@ -1,0 +1,73 @@
+================================================================================
+ TITLE   : Fed-STA-ARPO Simulation -- Reproducibility Notes
+ PURPOSE : Document every random seed and every library version used to
+           produce the results and charts in:
+             1_Fed_STA_ARPO_Simulation.txt
+             2_Fed_STA_ARPO_Comparison_Charts.txt
+           so the simulation can be re-run and verified to produce the
+           same numbers.
+================================================================================
+
+--------------------------------------------------------------------------------
+1. RANDOM SEEDS
+--------------------------------------------------------------------------------
+All randomness in the simulation is seeded (nothing uses system time or an
+unseeded RNG), so re-running "1_Fed_STA_ARPO_Simulation.txt" reproduces the
+exact same numbers every time. There are three independent seed streams:
+
+  Purpose                                  | Seed        | Where / effect
+  ------------------------------------------|-------------|---------------------------------------------
+  Dataset generation (generate_dataset)     | 0 (default) | class means, background noise, attack bursts
+  Train/test split (RNG in main())          | 42          | master RNG; drives the 80/20 split
+  Dirichlet client partition                | 7           | non-IID split of data across the 10 clients
+  ARPO feature-selection search (arpo_search)| 2 (default) | population init + mutation during the search
+  Federated run / poisoning RNG             | 11          | label-flip draws, anchor-batch sampling
+  Global model init (make_model), per run   | seed=11 (global model)
+                                             | seed=11+k (each client k = 0..9)
+                                             | seed=99 (centralized baseline model)
+
+  Full call chain, for reference:
+    main()
+      -> RNG = np.random.default_rng(42)                 # train/test split
+      -> generate_dataset(seed=0)                          [default]
+      -> arpo_search(..., seed=2)                          [default]
+      -> dirichlet_partition(ytr, K_CLIENTS, alpha=0.5, seed=7)
+      -> run_scenario(...) -> run_federated(..., seed=11)
+           -> make_model(..., seed=11)                    # global model
+           -> make_model(..., seed=11+k)                  # client k's local model, k=0..9
+      -> make_model(..., seed=99)                         # Centralized-STA baseline
+
+--------------------------------------------------------------------------------
+2. LIBRARY / ENVIRONMENT VERSIONS
+--------------------------------------------------------------------------------
+These are the exact versions installed in the environment that produced the
+reported results and charts (captured by directly querying each library's
+__version__ attribute at the time of the run):
+
+  Python                  : 3.12.3
+  NumPy                   : 2.5.4
+  scikit-learn            : 1.9.1
+  Matplotlib              : 3.11.2
+  Pillow (PNG image I/O)  : 13.0.0
+
+  (Not required for the simulation/chart scripts themselves, but used for the
+   companion Word-report generator in this project:)
+  Node.js                 : v22.23.5
+  docx (npm package)      : 9.8.1
+
+--------------------------------------------------------------------------------
+3. REPRODUCIBILITY CAVEAT
+--------------------------------------------------------------------------------
+scikit-learn's MLPClassifier with solver="adam" keeps internal optimizer
+state (Adam's moment estimates) that is not fully reset by random_state
+alone across different scikit-learn versions. Results should match closely
+on scikit-learn 1.9.1 (and likely nearby versions), but are not guaranteed
+to be bit-for-bit identical on a materially different version (e.g. 1.0.x).
+
+For strict bit-for-bit reproducibility:
+  1. Create a virtual environment.
+  2. Install the exact versions above, e.g.:
+       pip install numpy==2.5.4 scikit-learn==1.9.1 matplotlib==3.11.2 pillow==13.0.0
+  3. Run 1_Fed_STA_ARPO_Simulation.txt (as simulate.py) first to produce
+     sim_results.json, then run 2_Fed_STA_ARPO_Comparison_Charts.txt (as
+     charts.py) in the same folder to regenerate the five figures.
